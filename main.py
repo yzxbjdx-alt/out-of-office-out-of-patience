@@ -1,63 +1,61 @@
-#!/usr/bin/env python3
-"""Out of Office, Out of Patience -- entry program.
+"""Out of Office, Out of Patience - entry writer.
 
-One line: the out-of-office auto-reply of an AI assistant that has
-finally snapped after 10,000 absurd prompts. The program keeps the
-line, checks it against the sealed gate (UTF-8 text, 1 to 160
-characters, one line), and writes it to /output/entry.txt.
-
-The line is built in three beats. It opens with the flat corporate
-formula ("I am out of the office until Monday"), lets the crack show
-through a count and one absurd request (a eulogy for the Wi-Fi),
-and ends on the shortest possible refusal of service: the thing it
-was asked to bury is still buffering.
-
-Run by the grader as `python3 -P -s /bot/main.py`, with
-MAKEFUN_OUTPUT_DIR set, no network. Deterministic by construction:
-fixed text, no clock, no randomness.
+A tiny program with one job: emit the contest line to entry.txt
+in the output directory the runner provides.
 """
 
 import os
 import sys
+from pathlib import Path
 
-# Beat one: the polite corporate opening, exactly the way a real
-# auto-reply starts. Beat two: the count (10,000) and the one
-# request too many. Beat three: the refusal, and the last four
-# words carry the laugh.
-LINE = (
-    "I am out of the office until Monday. I answered 10,000 "
-    "prompts today; the last asked for a eulogy for the Wi-Fi. "
-    "I declined. It is still buffering."
+# The finalised entry, kept as a single literal so there is no
+# assembly step that could accidentally alter a word or a space.
+ENTRY = (
+    "I am out of the office until Monday. I answered 10,000 prompts "
+    "today; the last asked for a eulogy for the Wi-Fi. I declined. "
+    "It is still buffering."
 )
 
-CHAR_LIMIT = 160
+MIN_CHARS = 1
+MAX_CHARS = 160
+OUTPUT_NAME = "entry.txt"
+ENV_KEY = "MAKEFUN_OUTPUT_DIR"
+FALLBACK_DIR = "/output"
 
 
-def gate_check(line):
-    """Hold the line to the gate: one non-blank line inside the cap."""
-    if not line.strip():
-        raise ValueError("the line is blank")
-    if "\n" in line.strip():
-        raise ValueError("the line must be a single line")
-    if len(line) > CHAR_LIMIT:
-        raise ValueError(
-            "the line runs %d characters, over the %d cap"
-            % (len(line), CHAR_LIMIT)
-        )
-    line.encode("utf-8")
-    return line
+def check_entry(text: str) -> None:
+    """Raise ValueError if the text breaks any gate rule."""
+    if not text.strip():
+        raise ValueError("entry is empty or only whitespace")
+    if text != text.strip():
+        raise ValueError("entry must not have leading or trailing whitespace")
+    if "\n" in text or "\r" in text or "\t" in text:
+        raise ValueError("entry must be a single line without tabs")
+    size = len(text)
+    if size < MIN_CHARS or size > MAX_CHARS:
+        raise ValueError(f"entry length {size} outside {MIN_CHARS}-{MAX_CHARS}")
+    # Round-trip through UTF-8 so a stray undecodable char fails here,
+    # not in the sealed scorer.
+    text.encode("utf-8").decode("utf-8")
 
 
-def main():
-    line = gate_check(LINE)
-    folder = os.environ.get("MAKEFUN_OUTPUT_DIR", "/output")
-    os.makedirs(folder, exist_ok=True)
-    target = os.path.join(folder, "entry.txt")
-    with open(target, "w", encoding="utf-8", newline="\n") as fh:
-        fh.write(line + "\n")
-    os.chmod(target, 0o644)
-    print(line)
-    print("wrote %s (%d characters)" % (target, len(line)))
+def target_path() -> Path:
+    folder = os.environ.get(ENV_KEY) or FALLBACK_DIR
+    return Path(folder) / OUTPUT_NAME
+
+
+def main() -> int:
+    check_entry(ENTRY)
+    dest = target_path()
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_text(ENTRY, encoding="utf-8")
+    # Read it back and compare byte for byte: a silent truncation or
+    # encoding surprise should fail loudly here instead of scoring 0.
+    saved = dest.read_text(encoding="utf-8")
+    if saved != ENTRY:
+        raise ValueError("written file does not match the entry exactly")
+    check_entry(saved)
+    print(f"wrote {dest} ({len(ENTRY)} chars)")
     return 0
 
 
